@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TMEM · 具身时空记忆</title>
+<style>
+  :root{
+    --bg:#05070c; --bg2:#0a0e16;
+    --cy:#00ffd5; --pk:#ff5ce1; --gr:#00ff41; --am:#ffb84d; --red:#ff4d6d;
+    --tx:#d7e0f0; --dim:#5a6a85; --mono:'JetBrains Mono','Consolas','Courier New',monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--tx);font-family:'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;overflow:hidden;position:relative}
+
+  /* 网格 + 扫描线（极客 CRT） */
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.35;
+    background:linear-gradient(rgba(0,255,65,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(0,255,65,.03) 1px,transparent 1px);background-size:36px 36px}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.06;
+    background:repeating-linear-gradient(0deg,transparent 0 2px,rgba(0,0,0,.5) 2px 4px)}
+
+  .deck{position:relative;z-index:2;height:100%}
+  .slide{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:7vh 6vw;
+    opacity:0;transform:translateY(20px);pointer-events:none;transition:opacity .5s,transform .5s}
+  .slide.active{opacity:1;transform:none;pointer-events:auto}
+
+  .mono{font-family:var(--mono)}
+  h1{font-family:var(--mono);font-size:clamp(3.4rem,9vw,8rem);font-weight:800;letter-spacing:.04em;line-height:1}
+  h2{font-size:clamp(1.5rem,3.6vw,2.7rem);font-weight:700;margin-bottom:3.5vh;letter-spacing:.02em}
+  .grad{background:linear-gradient(90deg,var(--cy),var(--pk),var(--gr));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--dim);font-size:clamp(.9rem,1.6vw,1.2rem);margin-top:1.8vh;letter-spacing:.15em;font-family:var(--mono)}
+  .kicker{font-family:var(--mono);color:var(--gr);font-size:.8rem;letter-spacing:.3em;margin-bottom:1.5vh;text-transform:uppercase}
+
+  /* 毛玻璃面板 + 四角括号（HUD） */
+  .panel{background:linear-gradient(160deg,rgba(15,25,40,.85),rgba(8,12,20,.9));border:1px solid rgba(0,255,213,.15);
+    border-radius:12px;padding:3vh 2.5vw;position:relative;backdrop-filter:blur(6px)}
+  .panel::before,.panel::after,.corner::before,.corner::after{content:"";position:absolute;width:14px;height:14px;border:2px solid var(--cy)}
+  .panel::before{top:-2px;left:-2px;border-right:none;border-bottom:none}
+  .panel::after{top:-2px;right:-2px;border-left:none;border-bottom:none}
+  .corner::before{bottom:-2px;left:-2px;border-right:none;border-top:none}
+  .corner::after{bottom:-2px;right:-2px;border-left:none;border-top:none}
+
+  /* 终端 */
+  .term{background:#060a10;border:1px solid rgba(0,255,65,.25);border-radius:10px;width:min(820px,90vw);text-align:left;overflow:hidden;box-shadow:0 0 40px rgba(0,255,65,.08)}
+  .term .bar{display:flex;gap:7px;padding:10px 14px;background:rgba(255,255,255,.03);align-items:center;border-bottom:1px solid rgba(255,255,255,.06)}
+  .term .bar i{width:11px;height:11px;border-radius:50%}
+  .term .bar span{margin-left:10px;color:var(--dim);font-family:var(--mono);font-size:.72rem}
+  .term .body{padding:18px 22px;font-family:var(--mono);font-size:.92rem;line-height:1.85;white-space:pre-wrap}
+  .c-cy{color:var(--cy)}.c-pk{color:var(--pk)}.c-gr{color:var(--gr)}.c-am{color:var(--am)}.c-red{color:var(--red)}.c-dim{color:var(--dim)}
+  .blink{animation:blink 1s step-end infinite}@keyframes blink{50%{opacity:0}}
+
+  /* glitch 标题 */
+  .glitch{position:relative}
+  .glitch::before,.glitch::after{content:attr(data-t);position:absolute;inset:0;opacity:.75}
+  .glitch::before{color:var(--pk);animation:gl1 3s infinite linear alternate;clip-path:inset(0 0 60% 0)}
+  .glitch::after{color:var(--cy);animation:gl2 2.6s infinite linear alternate;clip-path:inset(60% 0 0 0)}
+  @keyframes gl1{0%,90%{transform:none;opacity:0}92%{transform:translate(-4px,-2px);opacity:.8}96%{transform:translate(3px,1px)}100%{transform:none;opacity:0}}
+  @keyframes gl2{0%,88%{transform:none;opacity:0}91%{transform:translate(4px,2px);opacity:.8}95%{transform:translate(-3px,-1px)}100%{transform:none;opacity:0}}
+
+  /* 记忆图 */
+  .graph{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.8vw}
+  .gnode{background:rgba(10,20,35,.9);border:1px solid rgba(0,255,213,.3);border-radius:8px;padding:2vh 1.4vw;text-align:center;min-width:110px;position:relative}
+  .gnode .em{font-size:1.9rem}
+  .gnode b{display:block;margin-top:.5vh;font-size:.95rem}
+  .gnode small{color:var(--dim);font-family:var(--mono);font-size:.68rem}
+  .gnode .bidge{position:absolute;top:-9px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:.6rem;color:var(--gr);background:#0a0e16;padding:0 6px;border:1px solid rgba(0,255,65,.3);border-radius:4px}
+  .garr{color:var(--pk);font-family:var(--mono);font-size:1.2rem}
+  .garr.lbl{font-size:.6rem;color:var(--dim);display:flex;flex-direction:column;align-items:center;line-height:1.4}
+
+  /* 表格 */
+  .tbl{width:min(900px,90vw);border-collapse:collapse;font-family:var(--mono);font-size:.9rem}
+  .tbl th{color:var(--cy);text-align:left;padding:1.2vh 1vw;border-bottom:1px solid rgba(0,255,213,.3);letter-spacing:.05em}
+  .tbl td{padding:1.6vh 1vw;border-bottom:1px solid rgba(255,255,255,.06);color:var(--tx)}
+  .tbl td code{color:var(--gr);background:rgba(0,255,65,.06);padding:.1em .5em;border-radius:4px}
+  .tbl tr:hover td{background:rgba(0,255,213,.03)}
+
+  /* 卡片流 */
+  .cards{display:flex;flex-wrap:wrap;gap:2vh;justify-content:center;max-width:1150px}
+  .c{background:linear-gradient(160deg,rgba(15,25,40,.85),rgba(8,12,20,.9));border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:2.6vh 1.8vw;min-width:200px;max-width:300px;flex:1;transition:.25s;position:relative}
+  .c:hover{transform:translateY(-6px);border-color:var(--cy)}
+  .c .em{font-size:2.4rem}
+  .c h3{font-size:1.05rem;margin:1vh 0;font-family:var(--mono)}
+  .c p{color:var(--dim);font-size:.82rem;line-height:1.55}
+  .c code{color:var(--cy);font-family:var(--mono);font-size:.72rem}
+
+  /* 时间轴 */
+  .tl{width:min(820px,90vw);display:flex;flex-direction:column;gap:1.4vh}
+  .tr{display:flex;align-items:center;gap:1.4vw;background:rgba(10,20,35,.8);border:1px solid rgba(255,255,255,.06);border-radius:8px;padding:1.5vh 1.4vw;font-family:var(--mono)}
+  .tr .tm{color:var(--gr);font-size:1rem;min-width:48px}
+  .tr .qc{flex:1}
+  .tr .qc b{display:block;font-size:.95rem;color:var(--tx)}
+  .tr .qc span{color:var(--dim);font-size:.78rem}
+  .tr .ac{color:var(--cy);font-size:.78rem;text-align:right;max-width:220px}
+
+  /* HUD 状态栏 */
+  .hud{position:fixed;top:14px;left:18px;right:18px;z-index:40;display:flex;justify-content:space-between;font-family:var(--mono);font-size:.68rem;color:var(--dim);pointer-events:none}
+  .hud b{color:var(--gr)}
+  .nav{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:40;display:flex;gap:9px}
+  .nav i{width:9px;height:9px;border-radius:2px;background:rgba(255,255,255,.15);cursor:pointer;transition:.25s}
+  .nav i.on{background:var(--cy);box-shadow:0 0 8px var(--cy)}
+  .hint{position:fixed;bottom:22px;right:24px;z-index:40;font-family:var(--mono);color:var(--dim);font-size:.7rem}
+  .pg{position:fixed;bottom:22px;left:24px;z-index:40;font-family:var(--mono);color:var(--dim);font-size:.7rem}
+
+  /* 小机器人（极客风：终端脸） */
+  .bot{font-size:2.4rem;filter:drop-shadow(0 0 10px rgba(0,255,213,.4))}
+  .tiny{color:var(--dim);font-size:.8rem;font-family:var(--mono)}
+</style>
+</head>
+<body>
+
+<div class="hud mono"><span><b>TMEM</b> · 具身时空记忆</span><span>SYS.<b>ONLINE</b> · MEM <b>∞</b> · EST.2026</span></div>
+
+<div class="deck" id="deck">
+
+  <!-- 1 封面 -->
+  <section class="slide active">
+    <div class="kicker">// embodied spatio-temporal memory</div>
+    <h1 class="glitch mono grad" data-t="TMEM">TMEM</h1>
+    <div class="sub">具身时空记忆 <span class="c-dim">|</span> 移动记忆搭子</div>
+    <div class="term" style="margin-top:3.5vh;width:min(560px,80vw)">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>tmem --boot</span></div>
+      <div class="body" style="font-size:.8rem"><span class="c-gr">[ OK ]</span> <span class="c-dim">加载记忆图 …………</span> <span class="c-cy">done</span>
+<span class="c-gr">[ OK ]</span> <span class="c-dim">挂载影像流 /dev/camera …</span> <span class="c-cy">done</span>
+<span class="c-gr">[ OK ]</span> <span class="c-dim">连接叙事引擎 (LLM) ……</span> <span class="c-cy">done</span>
+<span class="c-gr">$</span> 你好，我是 TMEM<span class="blink">▋</span></div>
+    </div>
+  </section>
+
+  <!-- 2 记忆的熵增 -->
+  <section class="slide">
+    <div class="kicker">// problem · 记忆的半衰期</div>
+    <h2>为什么需要 <span class="grad">TMEM</span></h2>
+    <div class="cards">
+      <div class="c"><div class="em">📸</div><h3>照片吃灰</h3><p>几千张照片，<code>WHERE 记忆 = NULL</code>。<br>拍过，却想不起当时站在哪。</p></div>
+      <div class="c"><div class="em">🏔️</div><h3>旅程淡忘</h3><p>空间记忆随 <code>t</code> 指数衰减。<br>爬过的山，半年后只剩"好像去过"。</p></div>
+      <div class="c"><div class="em">🤖</div><h3>机器人闲置</h3><p>功能清单变长，<code>留存率 → 0</code>。<br>三个月后吃灰。</p></div>
+    </div>
+    <div class="sub mono"><span class="c-am">人类记忆会熵增，TMEM 把它编码成图，永久定格。</span></div>
+  </section>
+
+  <!-- 3 eMEM 灵感 -->
+  <section class="slide">
+    <div class="kicker">// inspiration · eMEM · automatika-robotics</div>
+    <h2>记忆不是向量，是 <span class="grad">图</span></h2>
+    <div class="sub mono" style="margin-bottom:3vh;text-align:center"><span class="c-cy">WHAT</span><span class="c-dim"> 观察到什么 · </span><span class="c-pk">WHERE</span><span class="c-dim"> 在哪 · </span><span class="c-gr">WHEN</span><span class="c-dim"> 何时 —— 三个维度，一张图全记住</span></div>
+    <div class="graph">
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">👁️</span><b>Observation</b><small>原始观察</small></div>
+      <div class="garr lbl">HAS<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">🎬</span><b>Episode</b><small>事件片段</small></div>
+      <div class="garr lbl">GIST<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">💡</span><b>Gist</b><small>语义要点</small></div>
+      <div class="garr lbl">ABOUT<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">🧍</span><b>Entity</b><small>人物/地点/事物</small></div>
+    </div>
+    <div class="term" style="margin-top:3.5vh;width:min(680px,86vw)">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>why graph</span></div>
+      <div class="body" style="font-size:.85rem"><span class="c-red">向量库</span> <span class="c-dim">丢空间结构 · </span><span class="c-red">度量地图</span> <span class="c-dim">丢语义</span>
+<span class="c-gr">eMEM</span> <span class="c-dim">用一张图统一两者：</span>
+  <span class="c-cy">HNSW</span> <span class="c-dim">· 语义检索    </span><span class="c-pk">R-tree</span> <span class="c-dim">· 空间检索    </span><span class="c-gr">SQLite</span> <span class="c-dim">· 时间检索</span>
+<span class="c-dim">全嵌入式，一个 .db + .hnsw.bin 装下整个记忆。</span></div>
+    </div>
+  </section>
+
+  <!-- 4 TMEM 定义 -->
+  <section class="slide">
+    <div class="kicker">// definition</div>
+    <h2>TMEM 是什么</h2>
+    <div class="term">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>tmem --pipeline</span></div>
+      <div class="body"><span class="c-cy">感知</span> <span class="c-dim">──</span> <span class="c-gr">相机/麦克风/位置</span>
+  <span class="c-dim">        └─ 拍照合影 · 听你说的话 · 记你在哪</span>
+
+<span class="c-cy">编码</span> <span class="c-dim">──</span> <span class="c-gr">旅程图</span>
+  <span class="c-dim">        └─ place · event · feeling · photo · souvenir</span>
+
+<span class="c-cy">检索</span> <span class="c-dim">──</span> <span class="c-gr">时空查询</span>
+  <span class="c-dim">        └─ "上次我们在哪 + 什么感受"</span>
+
+<span class="c-cy">叙事</span> <span class="c-dim">──</span> <span class="c-gr">LLM 织游记</span>
+  <span class="c-dim">        └─ 把零散记忆写回一段只属于你们的故事</span></div>
+    </div>
+  </section>
+
+  <!-- 5 记忆图结构 -->
+  <section class="slide">
+    <div class="kicker">// memory graph</div>
+    <h2>一段旅程的内存</h2>
+    <div class="graph">
+      <div class="gnode"><span class="bidge">ROOT</span><span class="em">🏔️</span><b>journey</b><small>青云山 · 12-12</small></div>
+      <div class="garr lbl">events[]<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">✨</span><b>event</b><small>风景好美 · 开心</small></div>
+      <div class="garr lbl">photos[]<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">📸</span><b>photo</b><small>jpg · 存本地</small></div>
+      <div class="garr lbl">souvenirs[]<span class="c-dim">→</span></div>
+      <div class="gnode"><span class="bidge">NODE</span><span class="em">🎁</span><b>souvenir</b><small>贝壳</small></div>
+    </div>
+    <div class="term" style="margin-top:3vh;width:min(620px,82vw)">
+      <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>journeys.json</span></div>
+      <div class="body" style="font-size:.82rem"><span class="c-pk">{</span>
+  <span class="c-cy">"place"</span>: <span class="c-am">"青云山"</span>, <span class="c-cy">"date"</span>: <span class="c-am">"2026-12-12"</span>,
+  <span class="c-cy">"events"</span>: [{<span class="c-cy">"event"</span>:<span class="c-am">"风景好美"</span>, <span class="c-cy">"feeling"</span>:<span class="c-am">"开心"</span>}],
+  <span class="c-cy">"photos"</span>: [<span class="c-am">"photo_20261212_1015.jpg"</span>],
+  <span class="c-cy">"souvenirs"</span>: [<span class="c-am">"贝壳"</span>]
+<span class="c-pk">}</span></div>
+    </div>
+  </section>
+
+  <!-- 6 时空查询 -->
+  <section class="slide">
+    <div class="kicker">// spatio-temporal query</div>
+    <h2>三种方式，问它一段记忆</h2>
+    <table class="tbl">
+      <tr><th>维度</th><th>API</th><th>你问</th><th>它答</th></tr>
+      <tr><td><code>空间</code></td><td><code>spatial_query(x,y,radius)</code></td><td>「我们去的哪座山？」</td><td>青云山，你在半山腰歇了三次。</td></tr>
+      <tr><td><code>时间</code></td><td><code>temporal_query(last_n)</code></td><td>「上次是什么时候？」</td><td>12月12日，还拍了张日落。</td></tr>
+      <tr><td><code>语义</code></td><td><code>semantic_search(meaning)</code></td><td>「我挑了什么纪念品？」</td><td>贝壳。你捡它的那块石头，我都记着。</td></tr>
+    </table>
+    <div class="sub mono" style="margin-top:2.5vh"><span class="c-dim">$ tmem.query(</span><span class="c-cy">space</span><span class="c-dim">=青云山, </span><span class="c-pk">time</span><span class="c-dim">=12-12, </span><span class="c-gr">meaning</span><span class="c-dim">=疲惫) → 游记</span><span class="blink">▋</span></div>
+  </section>
+
+  <!-- 7 四大能力 -->
+  <section class="slide">
+    <div class="kicker">// capabilities</div>
+    <h2>四大核心能力</h2>
+    <div class="cards">
+      <div class="c"><div class="em">🗺️</div><h3>记旅程</h3><p>地点·事件·感受 编码进图，<code>JSON 持久化</code>，跨会话不丢。</p></div>
+      <div class="c"><div class="em">📸</div><h3>拍照合影</h3><p><code>CaptureJpegImage</code> 拍下，比心合影，存进旅程相册。</p></div>
+      <div class="c"><div class="em">🎁</div><h3>挑纪念品</h3><p>记住候选，<code>LLM</code> 带点小性子帮你做决定。</p></div>
+      <div class="c"><div class="em">📖</div><h3>写游记</h3><p>把图织成叙事，<code>LLM 润色</code>，回家讲给你听。</p></div>
+    </div>
+  </section>
+
+  <!-- 8 技术栈 -->
+  <section class="slide">
+    <div class="kicker">// stack</div>
+    <h2>技术栈</h2>
+    <table class="tbl">
+      <tr><th>层</th><th>选型</th><th>作用</th></tr>
+      <tr><td><code>本体</code></td><td>启元 T1 Pro</td><td>全球唯一可变形 · 户外随行 · 摄影搭子</td></tr>
+      <tr><td><code>通信</code></td><td>ROS2 + aimdk_msgs</td><td>TTS/ASR/动作/表情/相机 全走标准服务</td></tr>
+      <tr><td><code>记忆</code></td><td>JSON + SQLite</td><td>旅程图持久化，本地离线</td></tr>
+      <tr><td><code>大脑</code></td><td>LLM（DeepSeek）</td><td>游记润色 · 纪念品建议 · 自然对话</td></tr>
+      <tr><td><code>人格</code></td><td>固定 persona</td><td>一致性 &gt; 奉承 · 会"记岔"的缺陷</td></tr>
+    </table>
+  </section>
+
+  <!-- 9 演示流程 -->
+  <section class="slide">
+    <div class="kicker">// live demo</div>
+    <h2>现场演示 · 6 幕</h2>
+    <div class="tl">
+      <div class="tr"><span class="tm">0:00</span><div class="qc"><b>出发</b><span>「TMEM，出发去青云山」</span></div><div class="ac">招手 1001</div></div>
+      <div class="tr"><span class="tm">0:20</span><div class="qc"><b>记风景</b><span>「TMEM，这里好美」</span></div><div class="ac">喜悦 2002</div></div>
+      <div class="tr"><span class="tm">0:40</span><div class="qc"><b>拍照合影</b><span>「拍张照」「合个影」</span></div><div class="ac">相机 + 比心 2001</div></div>
+      <div class="tr"><span class="tm">1:20</span><div class="qc"><b>安慰</b><span>「我有点累了」</span></div><div class="ac">难过表情 + 比心</div></div>
+      <div class="tr"><span class="tm">1:40</span><div class="qc"><b>挑纪念品</b><span>「贝壳还是明信片？」</span></div><div class="ac">LLM 建议</div></div>
+      <div class="tr"><span class="tm">2:10</span><div class="qc"><b>游记 · 王炸</b><span>「讲讲我们的旅程」</span></div><div class="ac">LLM 织成游记</div></div>
+    </div>
+  </section>
+
+  <!-- 10 结束 -->
+  <section class="slide">
+    <div class="kicker">// conclusion</div>
+    <div class="bot">🤖</div>
+    <h2>让会走的 T1，<span class="grad">记住你们一起走过的世界</span></h2>
+    <div class="sub">TMEM · 具身时空记忆 · 移动记忆搭子 <span class="c-dim">|</span> 记忆不是向量，是图</div>
+    <div style="margin-top:3vh" class="mono"><span class="c-gr">$</span> thanks <span class="blink">▋</span></div>
+  </section>
+
+</div>
+
+<div class="pg mono" id="pg">01 / 10</div>
+<div class="nav" id="nav"></div>
+<div class="hint mono">← → 翻页 · 点击下一张</div>
+
+<script>
+  const slides=[...document.querySelectorAll('.slide')], nav=document.getElementById('nav'), pg=document.getElementById('pg');
+  let i=0;
+  slides.forEach((_,k)=>{const d=document.createElement('i'); if(k===0)d.className='on'; d.onclick=()=>go(k); nav.appendChild(d);});
+  function go(n){i=(n+slides.length)%slides.length; slides.forEach((s,k)=>s.classList.toggle('active',k===i));
+    [...nav.children].forEach((d,k)=>d.classList.toggle('on',k===i)); pg.textContent=String(i+1).padStart(2,'0')+' / 10';}
+  addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key===' ')go(i+1); if(e.key==='ArrowLeft')go(i-1);});
+  addEventListener('click',e=>{if(!e.target.closest('.nav'))go(i+1);});
+</script>
+</body>
+</html>
